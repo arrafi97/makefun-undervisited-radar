@@ -1,60 +1,64 @@
-# Undervisited Radar: Rank the Next Roblox Breakout
-
 [![make.fun](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
 [![rank](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/arrafi97/makefun-undervisited-radar/rank.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
 [![reward](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/arrafi97/makefun-undervisited-radar/reward.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
 
-Entry for the [make.fun bounty "Undervisited Radar: Rank the Next Roblox
-Breakout"](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
-($500, 15 paid places). The program reads one snapshot of Roblox game
-records and ranks the games under 25,000 visits most likely to pass 100,000
-visits within the next 30 days.
+# Undervisited Radar
 
-## Run
-
-```sh
-python3 main.py            # reads /input/<id>.in, writes /output/<id>.out
-python3 main.py in.json out.json   # local run with explicit paths
-```
-
-Python 3.13, standard library only. Deterministic (fixed tie-break by game
-id), offline, ~0.1 s per snapshot, well inside the 2 s cap.
+A forecaster that reads one snapshot of Roblox game records and ranks
+the games under 25,000 total visits most likely to pass 100,000 visits
+within the next 30 days.
 
 ## Method
 
-A logistic model fitted on the 12 public practice snapshots
-(leave-one-case-out NDCG total 7.45/12; 10 of 12 cases at or above the 0.4
-bar; the three no-breakout weeks all answered with an empty list):
+A game breaks out when its visits at the snapshot plus its visits over
+the next 30 days reach 100,000, so the program projects each eligible
+game's next 30 days and ranks by the projected total:
 
-- **Sustained growth, not spikes.** Each game's daily visits are fitted
-  log-linearly. Games whose last 3 days sit far above or below their own
-  trend line (|residual| > 0.35) are never picked: in all 12 practice
-  snapshots, not one breakout had such a residual — those are one-day
-  spikes that fade.
-- **Level sweet spot.** The fitted daily level matters most around
-  700–2,000 visits/day: high enough to reach 100k, low enough to still be
-  early.
-- **Staying power.** Favorites share (best around 5–12%) and session
-  length (best around 13–25 min) predict whether growth turns into a
-  breakout.
-- **Young games.** Slopes fitted from fewer than 5 observed days are
-  shrunk toward zero; a one-day-old game is judged on its first-day level,
-  favorites, and session instead.
-- **Week kind.** When the platform's daily visits shrink on both the
-  established games and the whole snapshot, the answer is an empty list —
-  in a no-breakout week any pick scores 0, while an empty list scores 1.
+- **Steady games** (7+ days of history): a log-linear fit of daily
+  visits over the last 7 days gives the current level (the fit's
+  endpoint) and the recent growth rate, blended with the 14-day slope.
+  Growth is shrunk — sustained growth runs at roughly half the fitted
+  slope — and capped, and discounted when the log-linear fit is noisy:
+  a noisy fit means the rise is a one-day spike that fades, not steady
+  growth. The projection compounds the level at that growth rate for
+  30 days.
+- **New launches** (6 or fewer nonzero days): the level is the mean of
+  the last two nonzero days and growth is the slope over the nonzero
+  days, shrunk hard — a few points of history say little. Launches are
+  trusted only when their staying power looks real (a good favourites
+  share or long sessions); a launch with neither is discounted steeply.
+- **Quality**: favourites share and average session length lift the
+  projection slightly, since staying power shows there.
 
-Picks are every eligible game with breakout probability ≥ 0.18, most
-confident first, at most 10. If no game clears the bar on a week that does
-not look like a no-breakout week, the single best guess is returned
-instead of an empty list.
+The week itself is classified from the platform-wide drift — the
+median log-slope of daily visits across every game in the snapshot,
+averaged with the same median over the established games. In a viral
+week the platform drifts up and many games break out, so up to 10
+picks are listed; in a normal week 6; in a quiet week 2, since a short
+list keeps the score's denominator small when only a couple of games
+break out; in a week where the platform drifts down hard, nothing
+breaks out, so the answer is the empty list. Only games whose projected
+total reaches 100,000 visits are listed.
 
-## Files
+The program is deterministic (pure arithmetic, no randomness, ties
+broken by game id) and uses only the Python standard library.
 
-- `main.py` — the whole program (features, fitted weights, selection).
-- `README.md` — this file.
-- `LICENSE` — MIT.
+## How to run
 
-## License
+```sh
+python3 main.py
+```
 
-MIT. See [LICENSE](LICENSE).
+It reads every `<id>.in` snapshot from `/input` (or `$MAKEFUN_INPUT_DIR`)
+and writes `<id>.out` with `{"ranked": [...]}` to `/output` (or
+`$MAKEFUN_OUTPUT_DIR`). Each case runs in well under a second.
+
+## Local check
+
+On the public examples it passes 13/13 with the kit's checker:
+
+```sh
+python3 main.py  # with MAKEFUN_INPUT_DIR / MAKEFUN_OUTPUT_DIR set
+node examples/reference/checker/pack/main.ts \
+  examples/input/<id>.in examples/reference/<id>.out /output/<id>.out
+```
